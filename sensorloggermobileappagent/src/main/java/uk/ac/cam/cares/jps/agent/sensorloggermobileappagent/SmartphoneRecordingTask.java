@@ -88,11 +88,8 @@ public class SmartphoneRecordingTask {
         this.sensorLoggerPostgresClient = java.util.Objects.requireNonNull(postgresClient);
 
         this.ontopRemoteStoreClient = ontopRemoteStoreClient;
-        TimeSeriesRDBClient<Instant> tsRdbClient = new TimeSeriesRDBClient<>(Instant.class) {
-            @Override public java.sql.Connection getConnection() throws java.sql.SQLException {
-                return postgresClient.getConnection();
-            }
-        };
+        // Time-series registration stores this client's canonical class name for other agents to load.
+        TimeSeriesRDBClient<Instant> tsRdbClient = new TimeSeriesRDBClient<>(Instant.class);
         tsRdbClient.setRdbURL(rdbStoreClient.getRdbURL());
         tsRdbClient.setRdbUser(rdbStoreClient.getUser());
         tsRdbClient.setRdbPassword(rdbStoreClient.getPassword());
@@ -363,7 +360,11 @@ public class SmartphoneRecordingTask {
         }
 
         logger.info("bulk init iris in rdb");
-        tsClient.bulkInitTimeSeries(dataIris, dataClasses, null, 4326);
+        try (java.sql.Connection connection = sensorLoggerPostgresClient.getConnection()) {
+            tsClient.bulkInitTimeSeries(dataIris, dataClasses, null, 4326, connection);
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("Failed to initialize time series for " + deviceId, e);
+        }
 
         resolveTimeSeriesIris(processors);
         if (processors.stream().anyMatch(SensorDataProcessor::isNeedToInitTimeSeries)) {
@@ -401,8 +402,12 @@ public class SmartphoneRecordingTask {
             logger.debug(sensorDataProcessor.getSensorName() + ": " + String.join(",", dataIris)
                     + " have no tsIRI, fixing is needed.");
 
-            tsClient.addColumnsToExistingTimeSeries(sensorDataProcessor.getTsIri(), dataIris, classes,
-                    classes.contains(Point.class) ? 4326 : null);
+            try (java.sql.Connection connection = sensorLoggerPostgresClient.getConnection()) {
+                tsClient.addColumnsToExistingTimeSeries(sensorDataProcessor.getTsIri(), dataIris, classes,
+                        classes.contains(Point.class) ? 4326 : null, connection);
+            } catch (java.sql.SQLException e) {
+                throw new IllegalStateException("Failed to add time-series columns for " + deviceId, e);
+            }
             sensorData.forEach(sd -> sd.setNeedToInitTimeSeries(false));
         }
     }
