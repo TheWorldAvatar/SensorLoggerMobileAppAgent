@@ -1,4 +1,4 @@
 services:
   sensorloggermobileappagent:
-    image: ghcr.io/theworldavatar/sensorloggermobileappagent:6.4.0-11-multiple-timezones-SNAPSHOT
+    image: ghcr.io/theworldavatar/sensorloggermobileappagent:6.4.0
     build: .
