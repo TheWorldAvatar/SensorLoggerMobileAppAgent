@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS public.device_date_cache (
     timezone TEXT NOT NULL,
     PRIMARY KEY (device_id, timezone)
 );
+-- Legacy cache entries have no known request time.
+ALTER TABLE public.device_date_cache ADD COLUMN IF NOT EXISTS last_requested_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS public.device_available_dates (
     device_id TEXT NOT NULL,
     timezone TEXT NOT NULL,
@@ -26,9 +28,12 @@ BEGIN
     END IF;
     FOR target_device IN SELECT DISTINCT unnest(device_ids) ORDER BY 1 LOOP
         PERFORM pg_advisory_xact_lock(hashtextextended(target_device, 0));
-        IF NOT EXISTS (SELECT 1 FROM public.device_date_cache
-                       WHERE device_id = target_device AND timezone = zone_name) THEN
-            INSERT INTO public.device_date_cache VALUES (target_device, zone_name);
+        UPDATE public.device_date_cache
+        SET last_requested_at = clock_timestamp()
+        WHERE device_id = target_device AND timezone = zone_name;
+        IF NOT FOUND THEN
+            INSERT INTO public.device_date_cache (device_id, timezone, last_requested_at)
+            VALUES (target_device, zone_name, clock_timestamp());
             INSERT INTO public.device_available_dates(device_id, timezone, local_date)
             SELECT DISTINCT target_device, zone_name,
                 (to_timestamp(p.time / 1000.0) AT TIME ZONE zone_name)::date

@@ -1,4 +1,4 @@
 services:
   sensorloggermobileappagent:
-    image: ghcr.io/theworldavatar/sensorloggermobileappagent:6.3.1
+    image: ghcr.io/theworldavatar/sensorloggermobileappagent:6.4.0
     build: .
